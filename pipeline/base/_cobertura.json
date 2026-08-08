@@ -1,28 +1,28 @@
 {
- "total": 20083,
+ "total": 19958,
  "por_kind": {
   "class": 27,
   "class-feature": 847,
-  "feat": 6239,
+  "feat": 6208,
   "archetype": 243,
-  "spell": 1638,
+  "spell": 1628,
   "ancestry": 50,
   "heritage": 326,
-  "background": 521,
+  "background": 514,
   "armor": 216,
-  "equipment": 6033,
+  "equipment": 6010,
   "shield": 125,
-  "weapon": 1038,
+  "weapon": 1032,
   "animal-companion": 113,
   "familiar-ability": 170,
   "familiar-specific": 38,
   "eidolon": 13,
   "apparition": 14,
-  "trait": 551,
-  "skill": 33,
+  "trait": 520,
+  "skill": 17,
   "domain": 61,
   "deity": 488,
-  "ritual": 151,
+  "ritual": 150,
   "relic": 122,
   "language": 121,
   "arcane-school": 23,
@@ -61,8 +61,15 @@
   "stat-formula": 2
  },
  "por_campo_critico": {
-  "weapon.damage": 985,
+  "weapon.damage": 979,
   "armor.ac_bonus": 206,
   "shield.ac_bonus": 118
+ },
+ "gravacao": {
+  "perdoados": [
+   4,
+   11
+  ],
+  "motivo": "remocao do Kingmaker (125 registros, spec 2026-08-01-remover-kingmaker) e fusao de 45 pares em vez de 42 (item 121, passo movido para 7c0 depois de normalizar_traits). Quedas medidas e esperadas: portao 4 em 9 kinds, portao 11 em 1 campo critico. Portoes 8, 9 e 10 verdes nesta rodada."
  }
 }
