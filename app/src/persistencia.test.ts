@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Documento, PinDaBase } from "./motor/tipos";
 import * as doc from "./doc";
+import { gravarAvatar, lerAvatar } from "./avatarDoc";
 import { pinDoManifesto } from "./carregarBase";
 
 const CHAVE = "waybuilder:personagens";
@@ -325,7 +326,7 @@ describe("as fichas que ja estao salvas hoje", () => {
     lista.forEach((s, i) => {
       expect(s.doc.id).toBe(s.id);
       expect(s.id).toBe(`pold${i}`);
-      expect(s.doc.esquema).toBe("waybuilder/personagem@2");
+      expect(s.doc.esquema).toBe("waybuilder/personagem@3");
       expect(s.doc.escolhas).toEqual(semeadas[i].doc.escolhas);
     });
 
@@ -337,7 +338,7 @@ describe("as fichas que ja estao salvas hoje", () => {
     expect(disco).toHaveLength(7);
     const gravada = disco.find((e) => e.id === "pold3")!;
     expect(gravada.doc.id).toBe("pold3");
-    expect(gravada.doc.esquema).toBe("waybuilder/personagem@2");
+    expect(gravada.doc.esquema).toBe("waybuilder/personagem@3");
     for (const e of disco) {
       if (e.id === "pold3") continue;
       expect(e.doc.esquema).toBe("waybuilder/personagem@1"); // intacta, nao reescrita
@@ -496,11 +497,117 @@ describe("export e import levam a identidade junto", () => {
     expect(doc.listar()).toHaveLength(1); // o import nao gravou nada por cima
   });
 
-  it("documento sem id ganha um; documento `@1` e migrado na entrada", () => {
+  it("documento sem id ganha um; documento `@1` e migrado direto pra @3", () => {
     const legado = JSON.stringify(entradaLegada("pign", "Legada").doc);
     const { doc: lido } = doc.importar(legado, []);
     expect(lido?.id).toBeTruthy();
-    expect(lido?.esquema).toBe("waybuilder/personagem@2");
+    expect(lido?.esquema).toBe("waybuilder/personagem@3");
+  });
+});
+
+// -- migracao @2 -> @3 (avatar no documento) ---------------------------------
+//
+// Spec `2026-08-01-avatar-do-personagem.md`, decisao 7: o avatar entra pelo
+// mesmo caminho de migracao que o @1 -> @2 ja usava, sem quebra-lo.
+
+describe("migracao @2 -> @3", () => {
+  it("documento `@2` sem avatar migra pra `@3` idempotente, sem mexer no resto", () => {
+    const d = {
+      esquema: "waybuilder/personagem@2",
+      id: "p2",
+      identidade: { nome: "Ja em @2" },
+      escolhas: [{ em: "criacao", slot: "ancestralidade", pega: "wb:ancestry/elf" }],
+      manual: { hp_bonus: 3 },
+    } as unknown as Documento;
+
+    const { doc: uma } = doc.migrar(d);
+    expect(uma.esquema).toBe("waybuilder/personagem@3");
+    expect(uma.id).toBe("p2");
+    expect(uma.escolhas).toEqual(d.escolhas);
+    expect(uma.manual).toEqual({ hp_bonus: 3 });
+
+    const { doc: duas } = doc.migrar(uma);
+    expect(JSON.stringify(duas)).toBe(JSON.stringify(uma)); // idempotente
+  });
+
+  it("documento `@1` migra direto pra `@3` -- o degrau @2 nao e pulado, so nao muda nada", () => {
+    const { doc: migrado } = doc.migrar(entradaLegada("p1", "Legado").doc as Documento, "p1");
+    expect(migrado.esquema).toBe("waybuilder/personagem@3");
+    expect(migrado.id).toBe("p1");
+    expect(migrado.base).toEqual({ pin: null, origem: "desconhecido", nascida_em_pin: null });
+  });
+
+  it("documento `@4` (futuro) abre intacto, com aviso, e o esquema NAO e rebaixado", () => {
+    const doDono = {
+      esquema: "waybuilder/personagem@4",
+      id: "pfuturo4",
+      identidade: { nome: "Do app novo" },
+      escolhas: [],
+      manual: {
+        hp_bonus: 0,
+        avatar: { corpo: "male", selecao: { body: { id: "body/body-color" } } },
+      },
+      // campo que a posicao 13 da fila do motor pode ter introduzido em @4 --
+      // este app (que so conhece ate @3) nao sabe o que e isto
+      slotDoMotor: { valor: 42 },
+    } as unknown as Documento;
+
+    const { doc: aberto, avisos } = doc.migrar(doDono);
+    expect(avisos.join(" ")).toContain("@4");
+    expect(aberto.esquema).toBe("waybuilder/personagem@4"); // nao rebaixado
+    expect((aberto as Documento & { slotDoMotor?: unknown }).slotDoMotor)
+      .toEqual({ valor: 42 });
+    expect(aberto.manual?.avatar).toEqual(doDono.manual!.avatar);
+  });
+});
+
+// -- a trava que a spec pede: manual sobrevive ao ciclo inteiro --------------
+//
+// "Teste de que `manual` sobrevive a um ciclo salvar/abrir/exportar/importar
+// com o campo de avatar preenchido -- a garantia de que `manual` nunca e
+// sobrescrito NAO TEM TESTE HOJE, e esta spec e a primeira a depender dela."
+// (specs/2026-08-01-avatar-do-personagem.md, secao "Travas")
+
+describe("ciclo salvar / abrir / exportar / importar com avatar preenchido", () => {
+  it("preserva `manual` (avatar incluso) e campo desconhecido de app mais novo", () => {
+    const avatar = {
+      corpo: "male",
+      selecao: {
+        body: { id: "body/body-color", cores: { cor: "ulpc:light" } },
+        hair: { id: "hair/afro", cores: { cor: "ulpc:brown" } },
+      },
+    };
+    let d = comEscolha(doc.novoDocumento("Com avatar"), "wb:ancestry/elf");
+    d = { ...d, manual: { ...d.manual, itens_caseiros: ["capa da vovo"] } };
+    d = gravarAvatar(d, avatar);
+    // simula documento gravado por um app FUTURO (posicao 13 do motor, `@4`):
+    // uma chave que este app nunca escreveu e nao entende
+    (d as Documento & { bugigangaDoFuturo?: unknown }).bugigangaDoFuturo = { x: 1 };
+
+    expect(doc.salvar(d).ok).toBe(true);
+
+    // 1. abrir -- volta do localStorage
+    const aberto1 = doc.abrir("").doc;
+    expect(lerAvatar(aberto1)).toEqual(avatar);
+    expect(aberto1.manual?.itens_caseiros).toEqual(["capa da vovo"]);
+
+    // 2. exportar -- mesma serializacao que `exportar()` produz (doc.ts:617-631)
+    const exportado = JSON.stringify(aberto1, null, 2);
+
+    // 3. importar -- entra como copia porque o id ja existe neste navegador,
+    // mas o CONTEUDO importado precisa ter sobrevivido inteiro
+    const { doc: importado } = doc.importar(exportado, []);
+    expect(lerAvatar(importado!)).toEqual(avatar);
+    expect(importado!.manual?.itens_caseiros).toEqual(["capa da vovo"]);
+    expect((importado as unknown as { bugigangaDoFuturo?: unknown }).bugigangaDoFuturo)
+      .toEqual({ x: 1 });
+
+    // 4. salvar o importado e reabrir -- o ciclo fecha sem perder nada
+    expect(doc.salvar(importado!).ok).toBe(true);
+    const aberto2 = doc.abrir(`#/p/${importado!.id}`).doc;
+    expect(lerAvatar(aberto2)).toEqual(avatar);
+    expect((aberto2 as unknown as { bugigangaDoFuturo?: unknown }).bugigangaDoFuturo)
+      .toEqual({ x: 1 });
   });
 });
 

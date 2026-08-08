@@ -22,6 +22,9 @@ import {
 } from "waybuilder-avatar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chaveDoRecolor, ordenarPorMatiz } from "../cores";
+import * as doc from "../doc";
+import { gravarAvatar, lerAvatar } from "../avatarDoc";
+import type { Documento } from "../motor/tipos";
 
 /**
  * O acervo NAO mora no deploy do app -- spec, decisao 2a.
@@ -590,6 +593,9 @@ function Picker({
 
 // -- o painel -----------------------------------------------------------------
 
+/** o debounce da gravacao no documento -- mesmo numero que `App.tsx` usa */
+const ESPERA_PARA_GRAVAR = 500;
+
 export function Avatar({ corpoInicial = "male" }: { corpoInicial?: string }) {
   const [catalogo, setCatalogo] = useState<Catalogo | null>(null);
   const [erro, setErro] = useState<string | null>(null);
@@ -600,6 +606,27 @@ export function Avatar({ corpoInicial = "male" }: { corpoInicial?: string }) {
   const [animacao, setAnimacao] = useState("idle");
   const [direcao, setDirecao] = useState("frente");
   const [tons, setTons] = useState<[string, string][]>([]);
+
+  /**
+   * O documento e a UNICA fonte de verdade (spec, passo 4): o boneco vive
+   * dentro dele, nao em estado orfao. A rota de dev nao tem `App` por perto
+   * (`main.tsx` monta um OU outro), entao ela abre e grava sozinha, na MESMA
+   * ficha que `doc.abrir()` resolveria pro resto do app -- hash / ultima
+   * aberta / mais recente. Passo 5 (promocao a modal) troca isto por
+   * `documento`/gravacao vindos de props do `App`.
+   *
+   * Inicializacao preguicosa: `useRef(doc.abrir())` chamaria `doc.abrir()` em
+   * TODO render (o argumento e sempre avaliado); assim so roda uma vez.
+   */
+  const documento = useRef<Documento | null>(null);
+  if (documento.current === null) documento.current = doc.abrir().doc;
+
+  // So marca `tocado` numa acao do JOGADOR (equipar, trocar corpo, trocar
+  // pele) -- nunca na semeadura automatica. Sem isso, so ABRIR a rota ja
+  // gravaria uma ficha nova com o boneco default, a mesma regressao que a
+  // issue #1 corrigiu pro resto do documento ("visita ociosa nao deixa
+  // entrada").
+  const [tocado, setTocado] = useState(false);
 
   // O tom de pele sai do CANAL do corpo, nao de um arquivo fixo: `body`
   // declara `ulpc`, `lpcr` e `all.lpcr`, e carregar so `body_ulpc.json` deixava
@@ -645,6 +672,7 @@ export function Avatar({ corpoInicial = "male" }: { corpoInicial?: string }) {
   }, [peleAtual]);
 
   const trocarPele = useCallback((tom: string) => {
+    setTocado(true);
     setSelecao((s) => {
       const body = s["body"];
       if (!body) return s;
@@ -659,6 +687,10 @@ export function Avatar({ corpoInicial = "male" }: { corpoInicial?: string }) {
       .catch(() => setErro("nao carregou o acervo do avatar"));
   }, []);
 
+  // Boneco salvo no documento GANHA da semente: um jogador que ja montou o
+  // avatar espera achar o mesmo boneco, nao o default do LPC por cima. So cai
+  // na semente quando o documento nao tem avatar nenhum ainda.
+  //
   // A semente e a MESMA do gerador oficial do LPC (`selectDefaults()`, em
   // `sources/state/state.ts:159`): corpo + cabeca humana + expressao neutra,
   // os tres na cor `light`. Sem cabeca o boneco abre decapitado -- no LPC o
@@ -668,6 +700,13 @@ export function Avatar({ corpoInicial = "male" }: { corpoInicial?: string }) {
   // caminho e o build ainda nao interpola.
   useEffect(() => {
     if (!catalogo || semeado) return;
+    const salvo = lerAvatar(documento.current!);
+    if (salvo) {
+      setSelecao(salvo.selecao as Selecao);
+      setCorpo(salvo.corpo);
+      setSemeado(true);
+      return;
+    }
     const semente: Selecao = {};
     const por = (id: string) => catalogo.itens.find((i) => i.id === id);
     if (por("body/body-color")) semente["body"] = { id: "body/body-color", cores: { cor: PELE_PADRAO } };
@@ -675,6 +714,24 @@ export function Avatar({ corpoInicial = "male" }: { corpoInicial?: string }) {
     setSelecao((s) => ({ ...semente, ...s }));
     setSemeado(true);
   }, [catalogo, semeado]);
+
+  // Grava no documento a cada mudanca de selecao ou corpo, depois da
+  // semeadura -- debounced pra nao escrever no `localStorage` a cada clique de
+  // cor. So roda depois de `tocado`: visita que so abre a rota nao pode virar
+  // ficha nova gravada (mesma trava da issue #1, aplicada aqui).
+  useEffect(() => {
+    if (!semeado || !tocado) return;
+    const atualizado = gravarAvatar(documento.current!, { corpo, selecao });
+    documento.current = atualizado;
+    const t = setTimeout(() => {
+      const r = doc.salvar(documento.current!);
+      if (r.ok) {
+        const relido = r.lista.find((s) => s.id === documento.current!.id);
+        if (relido) documento.current = relido.doc;
+      }
+    }, ESPERA_PARA_GRAVAR);
+    return () => clearTimeout(t);
+  }, [selecao, corpo, semeado, tocado]);
 
   const porSlot = useMemo(() => {
     const m = new Map<string, Item[]>();
@@ -732,6 +789,7 @@ export function Avatar({ corpoInicial = "male" }: { corpoInicial?: string }) {
   );
 
   const escolher = useCallback((slot: string, e: Escolha | null) => {
+    setTocado(true);
     setSelecao((s) => {
       const novo = { ...s };
       if (e === null) delete novo[slot];
@@ -769,7 +827,9 @@ export function Avatar({ corpoInicial = "male" }: { corpoInicial?: string }) {
           {catalogo.recorte.corpos.map((c) => (
             <button key={c} className={c === corpo ? "sel" : ""}
                     data-corpo={c}
-                    onClick={() => setCorpo(c)}>{ROTULO_DO_CORPO[c] ?? c}</button>
+                    onClick={() => { setTocado(true); setCorpo(c); }}>
+              {ROTULO_DO_CORPO[c] ?? c}
+            </button>
           ))}
         </div>
         {/* so o palco anima; as casas e a celula do picker seguem num frame so */}

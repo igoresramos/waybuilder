@@ -17,7 +17,7 @@ const CHAVE_ULTIMA = "waybuilder:ultima";
 /** onde os bytes de uma lista ilegivel sao copiados antes de a chave sumir */
 const PREFIXO_RESGATE = `${CHAVE}:corrompido-`;
 
-export const ESQUEMA_ATUAL = 2;
+export const ESQUEMA_ATUAL = 3;
 const ESQUEMA = `waybuilder/personagem@${ESQUEMA_ATUAL}`;
 
 /** o nome que `novoDocumento()` da: presente no campo, ausente como conteudo */
@@ -240,8 +240,11 @@ export function nivelDoPersonagem(doc: Documento): number {
 // `doc.esquema` existia desde sempre e NUNCA era lido: `grep -rn esquema
 // app/src` so achava escritas. Passa a decidir a migracao.
 //
-// `@1 -> @2` adiciona `id` e `base`. Nada e removido nem renomeado, e a
-// migracao e idempotente: rodar duas vezes da o mesmo documento.
+// `@1 -> @2` adiciona `id` e `base`. `@2 -> @3` nao adiciona campo nenhum --
+// `manual.avatar` (spec `2026-08-01-avatar-do-personagem.md`, decisao 7) e
+// OPCIONAL e so aparece quando o jogador monta o boneco; o degrau so avanca o
+// carimbo do esquema. Nada e removido nem renomeado, e a migracao e
+// idempotente: rodar duas vezes da o mesmo documento.
 
 export function versaoDeEsquema(d: Documento): number {
   const m = /@(\d+)\s*$/.exec(String(d?.esquema ?? ""));
@@ -291,7 +294,15 @@ export function migrar(
       avisos: [],
     };
   }
-  // ja `@2`: so o id, se um documento escrito a mao chegou sem ele
+  if (n < 3) {
+    // `@2 -> @3`: nenhum campo muda de forma. `manual.avatar` e novo e
+    // OPCIONAL -- so o carimbo do esquema avanca.
+    return {
+      doc: { ...d, id: d.id ?? idDeFallback ?? novoId(), esquema: ESQUEMA },
+      avisos: [],
+    };
+  }
+  // ja `@3`: so o id, se um documento escrito a mao chegou sem ele
   return { doc: d.id ? d : { ...d, id: idDeFallback ?? novoId() }, avisos: [] };
 }
 
