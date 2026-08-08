@@ -381,26 +381,72 @@ class TestFlagAceitarQueda(unittest.TestCase):
         self.assertIn("--fase final", erro.getvalue())
         self.assertEqual(os.path.getmtime(portoes.COBERTURA), mtime_antes)
 
-    def test_portao_10_mede_piorou_mesmo_gravando(self):
+    def test_guarda_de_fase_recusa_aceitar_queda_sozinho_fora_da_final(self):
+        # o teste acima so exercita `--gravar-cobertura`; uma implementacao
+        # que checasse so uma das duas flags na guarda passaria nele. Este
+        # cobre `--aceitar-queda` sozinho, sem `--gravar-cobertura`.
+        import io
+        import contextlib
         import portoes
-        linha_de_base = os.path.join(RAIZ, "base", "_cobertura_grants.json")
-        with open(linha_de_base) as fh:
-            conteudo_original = fh.read()
+        mtime_antes = os.path.getmtime(portoes.COBERTURA)
         argv_antes = sys.argv
         try:
-            # base sintetica: 500 registros de um kind que nunca respondeu
-            # `grants_completos`, contra uma linha de base que tinha so 0.
-            base_sintetica = [{"id": f"wb:feat/x{i}", "kind": "feat"}
-                              for i in range(500)]
-            with open(linha_de_base, "w") as fh:
-                json.dump({"sem_resposta": 0}, fh)
-            sys.argv = ["portoes.py", "--fase", "final", "--gravar-cobertura"]
-            n, detalhe = portoes.portao_10_cobertura_de_grants(base_sintetica, {})
+            sys.argv = ["portoes.py", "--fase", "pre-fusao", "--aceitar-queda"]
+            erro = io.StringIO()
+            with contextlib.redirect_stderr(erro):
+                codigo = portoes.main()
         finally:
             sys.argv = argv_antes
-            with open(linha_de_base, "w") as fh:
-                fh.write(conteudo_original)
+        self.assertEqual(codigo, 2)
+        self.assertIn("--fase final", erro.getvalue())
+        self.assertEqual(os.path.getmtime(portoes.COBERTURA), mtime_antes)
+
+    def test_portao_10_mede_piorou_mesmo_gravando(self):
+        # linha de base sintetica em tmpdir, com monkeypatch de `portoes.BASE`
+        # -- nunca escreve em `base/_cobertura_grants.json` real (versionado).
+        # Escrever la e restaurar no `finally` deixa uma janela de corrupcao
+        # se o processo morrer no meio.
+        import portoes
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base_antes = portoes.BASE
+            argv_antes = sys.argv
+            try:
+                portoes.BASE = tmp
+                # base sintetica: 500 registros de um kind que nunca respondeu
+                # `grants_completos`, contra uma linha de base que tinha so 0.
+                base_sintetica = [{"id": f"wb:feat/x{i}", "kind": "feat"}
+                                  for i in range(500)]
+                with open(os.path.join(tmp, "_cobertura_grants.json"), "w") as fh:
+                    json.dump({"sem_resposta": 0}, fh)
+                sys.argv = ["portoes.py", "--fase", "final", "--gravar-cobertura"]
+                n, detalhe = portoes.portao_10_cobertura_de_grants(base_sintetica, {})
+            finally:
+                sys.argv = argv_antes
+                portoes.BASE = base_antes
         self.assertGreater(n, 0, "portao 10 nao acusou piora sob --gravar-cobertura")
+
+    def test_portao_10_nao_reprova_sem_piora_real_sob_gravacao(self):
+        # o caso que REFUTA: `hoje == antes == 500 > 0`. Uma implementacao com
+        # `return hoje` no lugar de `return piorou` passaria no teste anterior
+        # (500 > 0) e so seria pega aqui, onde a resposta certa e 0.
+        import portoes
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            base_antes = portoes.BASE
+            argv_antes = sys.argv
+            try:
+                portoes.BASE = tmp
+                base_sintetica = [{"id": f"wb:feat/x{i}", "kind": "feat"}
+                                  for i in range(500)]
+                with open(os.path.join(tmp, "_cobertura_grants.json"), "w") as fh:
+                    json.dump({"sem_resposta": 500}, fh)
+                sys.argv = ["portoes.py", "--fase", "final", "--gravar-cobertura"]
+                n, detalhe = portoes.portao_10_cobertura_de_grants(base_sintetica, {})
+            finally:
+                sys.argv = argv_antes
+                portoes.BASE = base_antes
+        self.assertEqual(n, 0, "portao 10 reprovou sem nenhuma piora real")
 
 
 class TestResolverGravacao(unittest.TestCase):
@@ -443,6 +489,34 @@ class TestResolverGravacao(unittest.TestCase):
         self.assertIsNone(motivo_txt)
         self.assertTrue(any("--motivo" in l for l in linhas))
 
+    def test_motivo_que_comeca_com_flag_recusa_com_codigo_2(self):
+        # operador esqueceu de escrever o texto e o proximo token do shell e
+        # OUTRA flag -- `--motivo --gravar-cobertura` nao pode virar o texto
+        # do motivo. Sem a checagem, a trilha grava "motivo":
+        # "--gravar-cobertura" e mente sobre por que a queda foi aceita.
+        import portoes
+        argv = ["portoes.py", "--fase", "final", "--aceitar-queda",
+                "--motivo", "--gravar-cobertura"]
+        codigo, gravar, motivo_txt, linhas = portoes.resolver_gravacao(
+            1, [], {4}, argv)
+        self.assertEqual(codigo, 2)
+        self.assertFalse(gravar)
+        self.assertIsNone(motivo_txt)
+        self.assertTrue(any("--motivo" in l for l in linhas))
+
+    def test_motivo_como_ultimo_token_recusa_com_codigo_2(self):
+        # `--motivo` sem valor nenhum depois (ultimo token do argv) nao pode
+        # estourar IndexError -- e erro de uso, sai 2 com mensagem, igual
+        # motivo vazio.
+        import portoes
+        argv = ["portoes.py", "--fase", "final", "--aceitar-queda", "--motivo"]
+        codigo, gravar, motivo_txt, linhas = portoes.resolver_gravacao(
+            1, [], {4}, argv)
+        self.assertEqual(codigo, 2)
+        self.assertFalse(gravar)
+        self.assertIsNone(motivo_txt)
+        self.assertTrue(any("--motivo" in l for l in linhas))
+
     def test_fonte_desligada_nao_grava_e_nao_diz_fora_da_catraca(self):
         import portoes
         argv = ["portoes.py", "--gravar-cobertura", "--aceitar-queda",
@@ -464,6 +538,153 @@ class TestResolverGravacao(unittest.TestCase):
         self.assertEqual(codigo, 0)
         self.assertTrue(gravar)
         self.assertIsNone(motivo_txt)
+
+
+class TestMainFimAFim(unittest.TestCase):
+    """`main()` fim-a-fim, sobre base sintetica em diretorio temporario.
+
+    A spec (secao 7) declarava isto fora de escopo alegando que `BASE`,
+    `BRUTOS`, `AON_DUMP` sao hardcoded sem injecao. O passe adversarial
+    derrubou essa alegacao: monkeypatch de `portoes.BASE`/`portoes.COBERTURA`
+    mais as quatro funcoes que tocam disco fora dessas duas raizes
+    (`indice_aon`, `indice_foundry`, `censo_aon`, `_arquivos_versionados`)
+    basta -- nada aqui toca `pipeline/base/` real nem roda `--gravar-cobertura`
+    contra a base de verdade.
+
+    Sem isto, `if gravar or True:` no lugar de `if gravar:`
+    (`resolver_gravacao`, chamado em `main()`) passava verde nos 14 testes
+    anteriores -- o mesmo modo de falha que `TestUniaoDeTraitsNoArtefato`
+    documenta pra uniao de traits, so que na fiacao de gravacao.
+    """
+
+    def setUp(self):
+        import portoes
+        import tempfile
+        self.portoes = portoes
+        self.tmpdir = tempfile.mkdtemp(prefix="portoes_teste_")
+        self.addCleanup(self._limpar_tmpdir)
+
+        self._orig = {
+            "BASE": portoes.BASE,
+            "COBERTURA": portoes.COBERTURA,
+            "indice_aon": portoes.indice_aon,
+            "indice_foundry": portoes.indice_foundry,
+            "censo_aon": portoes.censo_aon,
+            "_arquivos_versionados": portoes._arquivos_versionados,
+            "argv": sys.argv,
+        }
+        self.addCleanup(self._restaurar)
+
+        portoes.BASE = self.tmpdir
+        portoes.COBERTURA = os.path.join(self.tmpdir, "_cobertura.json")
+        # nao-vazio de proposito: "aon" e "foundry" vazios OS DOIS desligam o
+        # portao 2 (`not aon and not foundry`), o que entraria em
+        # `desligados` e mascararia o motivo de recusa que os testes abaixo
+        # querem exercitar ("fora_da_catraca"/gravar=False). A chave nao
+        # existe em nenhum `xref` do registro sintetico, entao nao produz
+        # nenhum achado.
+        portoes.indice_aon = lambda: {"id-nao-referenciado": {"level": 1}}
+        portoes.indice_foundry = lambda: {}
+        # {"feat": {}} e nao-vazio (nao desativa o portao 9) mas sem
+        # nenhuma ausencia dentro -- portao 9 mede e passa com 0.
+        portoes.censo_aon = lambda: {"feat": {}}
+        portoes._arquivos_versionados = lambda: []
+
+    def _limpar_tmpdir(self):
+        import shutil
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _restaurar(self):
+        p = self.portoes
+        p.BASE = self._orig["BASE"]
+        p.COBERTURA = self._orig["COBERTURA"]
+        p.indice_aon = self._orig["indice_aon"]
+        p.indice_foundry = self._orig["indice_foundry"]
+        p.censo_aon = self._orig["censo_aon"]
+        p._arquivos_versionados = self._orig["_arquivos_versionados"]
+        sys.argv = self._orig["argv"]
+
+    def _gravar_base(self, registros):
+        with open(os.path.join(self.tmpdir, "index.json"), "w") as fh:
+            json.dump(registros, fh)
+
+    def _gravar_baseline_cobertura(self, conteudo):
+        with open(self.portoes.COBERTURA, "w") as fh:
+            json.dump(conteudo, fh)
+
+    def _gravar_baseline_grants(self, conteudo):
+        with open(os.path.join(self.tmpdir, "_cobertura_grants.json"), "w") as fh:
+            json.dump(conteudo, fh)
+
+    def _registro_limpo(self):
+        # passa nos 8 portoes de criterio absoluto (1, 2, 3, 5, 6, 8, 9, 11
+        # via "primeira medicao") sem precisar de fonte real nenhuma.
+        return {"id": "wb:feat/sintetico-1", "kind": "feat",
+                "name": "Sintetico Um", "source": {"license": "OGL"},
+                "prov": {"name": "sintetico", "source": "sintetico"},
+                "grants_completos": True}
+
+    def test_main_grava_gravacao_com_conteudo_correto_quando_perdoa(self):
+        # portao 4 reprova de proposito (baseline com mais registros do que a
+        # base de hoje tem) -- 4 e catraca pura, entao --aceitar-queda perdoa
+        # sozinho e a gravacao tem que carregar exatamente {4} e o motivo.
+        self._gravar_base([self._registro_limpo()])
+        self._gravar_baseline_cobertura({"total": 5, "por_kind": {"feat": 5}})
+        self._gravar_baseline_grants({"sem_resposta": 0})
+        sys.argv = ["portoes.py", "--fase", "final", "--gravar-cobertura",
+                    "--aceitar-queda", "--motivo", "descricao do motivo"]
+
+        codigo = self.portoes.main()
+
+        self.assertEqual(codigo, 0)
+        with open(self.portoes.COBERTURA) as fh:
+            gravado = json.load(fh)
+        self.assertEqual(gravado["total"], 1)
+        self.assertEqual(gravado["por_kind"], {"feat": 1})
+        self.assertEqual(gravado["gravacao"],
+                         {"perdoados": [4], "motivo": "descricao do motivo"})
+
+    def test_main_nao_grava_quando_gravar_e_falso(self):
+        # portao 5 (license ausente) reprova e NAO e catraca -- decidir_perdao
+        # devolve "fora_da_catraca", resolver_gravacao devolve gravar=False.
+        # Se main() gravar mesmo assim (sabotagem `if gravar or True:`), o
+        # mtime e o conteudo do arquivo mudam -- e o que este teste prova que
+        # NAO pode acontecer.
+        registro = self._registro_limpo()
+        del registro["source"]["license"]
+        self._gravar_base([registro])
+        baseline_original = {"total": 1, "por_kind": {"feat": 1}}
+        self._gravar_baseline_cobertura(baseline_original)
+        self._gravar_baseline_grants({"sem_resposta": 0})
+        mtime_antes = os.path.getmtime(self.portoes.COBERTURA)
+        sys.argv = ["portoes.py", "--fase", "final", "--gravar-cobertura",
+                    "--aceitar-queda", "--motivo", "x"]
+
+        codigo = self.portoes.main()
+
+        self.assertEqual(codigo, 1)
+        self.assertEqual(os.path.getmtime(self.portoes.COBERTURA), mtime_antes)
+        with open(self.portoes.COBERTURA) as fh:
+            depois = json.load(fh)
+        self.assertEqual(depois, baseline_original,
+                         "COBERTURA foi reescrito apesar de gravar=False")
+
+    def test_main_avisa_aceitar_queda_ignorado_sem_gravar_cobertura(self):
+        # `--aceitar-queda` sozinho (sem --gravar-cobertura) em --fase final
+        # nao pode ser no-op mudo -- tem que dizer que foi ignorado.
+        import io
+        import contextlib
+        self._gravar_base([self._registro_limpo()])
+        self._gravar_baseline_cobertura({"total": 1, "por_kind": {"feat": 1}})
+        self._gravar_baseline_grants({"sem_resposta": 0})
+        sys.argv = ["portoes.py", "--fase", "final", "--aceitar-queda"]
+
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            self.portoes.main()
+
+        self.assertIn("--aceitar-queda ignorado sem --gravar-cobertura",
+                      saida.getvalue())
 
 
 if __name__ == "__main__":

@@ -963,8 +963,13 @@ def resolver_gravacao(falhou, desligados, reprovados, argv):
 
     if "--motivo" not in argv:
         return 2, False, None, ["--motivo e obrigatorio com --aceitar-queda"]
-    motivo_txt = argv[argv.index("--motivo") + 1]
-    if not motivo_txt:
+    i = argv.index("--motivo")
+    # `--motivo` como ultimo token (nada depois dele no argv) e o mesmo erro
+    # de uso que motivo vazio ou que motivo comecando com `--`: o proximo
+    # token e OUTRA flag, sinal de que o operador esqueceu de escrever o
+    # texto -- gravar a trilha com isso dentro seria gravar mentira.
+    motivo_txt = argv[i + 1] if i + 1 < len(argv) else ""
+    if not motivo_txt or motivo_txt.startswith("--"):
         return 2, False, None, ["--motivo e obrigatorio com --aceitar-queda"]
 
     perdoados, fora, motivo = decidir_perdao(reprovados, desligados)
@@ -1082,6 +1087,13 @@ def main():
                 json.dump({"sem_resposta": _PENDENTE["grants"]},
                           open(f"{BASE}/_cobertura_grants.json", "w"))
                 print(f"  piso de grants gravado em {_PENDENTE['grants']}")
+    elif "--aceitar-queda" in sys.argv:
+        # `--aceitar-queda` sozinha nao faz nada -- so entra em jogo dentro do
+        # bloco de `--gravar-cobertura` acima. Em `--fase pre-fusao` a mesma
+        # combinacao e erro duro (guarda no topo de `main()`); aqui, em
+        # `final`, virar no-op mudo e a armadilha de habito que morde quem
+        # copiou o comando de uma sessao anterior e esqueceu a outra flag.
+        print("  --aceitar-queda ignorado sem --gravar-cobertura")
 
     open(f"{BASE}/relatorio_portoes_{fase}.md", "w").write("\n".join(linhas) + "\n")
     print(f"-> base/relatorio_portoes_{fase}.md   "
