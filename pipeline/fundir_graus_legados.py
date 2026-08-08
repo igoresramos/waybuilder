@@ -83,8 +83,12 @@ def main() -> int:
         for a in (r.get("aliases") or []):
             if a not in aliases:
                 aliases.append(a)
-        alvo.setdefault("historico", []).append(
-            {"absorveu": r["id"], "por": "grau-legado-nao-fundido"})
+        alvo.setdefault("historico", []).append({
+            "nome_legado": r.get("name"),
+            "livro_legado": (r.get("source") or {}).get("book"),
+            "id_legado": r["id"],
+            "chave": "grau-legado-nao-fundido",
+        })
         remover.add(r["id"])
         fundidos.append((r["id"], alvo["id"], r.get("level")))
 
