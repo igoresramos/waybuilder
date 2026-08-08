@@ -136,8 +136,15 @@ suite_unittest() {  # rotulo, diretorio, numero
   local total falhas erros esperadas det
   total=$(grep -oE '^Ran [0-9]+ test' "$log" | grep -oE '[0-9]+' | head -1)
   total=${total:-0}
-  falhas=$(grep -oE 'failures=[0-9]+' "$log" | grep -oE '[0-9]+' | head -1)
-  erros=$(grep -oE 'errors=[0-9]+' "$log" | grep -oE '[0-9]+' | head -1)
+  # `expected failures=N` CONTEM a string `failures=N`. Sem apagar a declarada
+  # antes de procurar, o grep casava dentro dela e a mesma divida era contada
+  # duas vezes: o placar dizia "4 falha(s) declarada(s), 4 FALHANDO" com o
+  # mecanismo em OK, e ainda subtraia as 4 do total, imprimindo 124/128 onde os
+  # 128 passaram. Placar verde escrito com a palavra FALHANDO ensina a ignorar
+  # o placar.
+  sem_declaradas=$(sed 's/expected failures=[0-9]*//g' "$log")
+  falhas=$(printf '%s' "$sem_declaradas" | grep -oE 'failures=[0-9]+' | grep -oE '[0-9]+' | head -1)
+  erros=$(printf '%s' "$sem_declaradas" | grep -oE 'errors=[0-9]+' | grep -oE '[0-9]+' | head -1)
   # `expected failures` sao falhas DECLARADAS: o unittest sai 0 com elas, e sao
   # divida conhecida e registrada, nao regressao. Aparecem no placar para nao
   # sumirem de vista, mas nao pintam de vermelho.
