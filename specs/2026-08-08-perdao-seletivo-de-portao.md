@@ -1,8 +1,18 @@
 ---
 spec: perdao-seletivo-de-portao
 project: waybuilder
-version: 2
+version: 3
 status: aprovada
+revisao_3: '@3 (2026-08-08) -- passe adversarial sobre a IMPLEMENTACAO (commit
+  19eb924), depois da spec ja aprovada. O nucleo sobreviveu: a trilha de
+  auditoria e honesta em todo caminho (forca bruta, 6.176 combinacoes, zero
+  violacoes), a guarda de fase cobre as duas flags e o portao 10 mede sem
+  quebrar o `_PENDENTE`. Cairam duas coisas: (a) o parsing de `--motivo`
+  aceitava valor comecando com `--`, entao esquecer o texto gravava a flag
+  seguinte como motivo e saia 0 -- trilha nascendo com lixo; (b) a declaracao
+  de que testar `main()` fim-a-fim exigiria fixture completa era FALSA, e sem
+  esse teste a implementacao mais errada possivel (`if gravar or True:`)
+  passava verde. Ambas consertadas em codigo antes de qualquer gravacao real.'
 created: 2026-08-08
 aprovada_em: 2026-08-08
 aprovada_por: claude-code (opus), por delegacao do Igor na sessao de 2026-08-08 --
@@ -462,11 +472,19 @@ O teste passa a chamar **essa funcao**, com `reprovados`/`desligados`/`argv`
 sinteticos, afirmando o trio (codigo de saida, gravou ou nao, mensagem) --
 nao mais so o retorno de `decidir_perdao` isolado.
 
-**Fora de escopo, declarado.** Testar `main()` fim-a-fim (da leitura de
-`base/index.json` ate o arquivo em disco) exigiria fixture de base completa
--- os caminhos de `BASE`, `BRUTOS`, `AON_DUMP` sao hardcoded a partir de
-`AQUI` (`portoes.py:28-31`), sem parametro de injecao. Fica fora desta spec;
-`resolver_gravacao` isolada e a trava que a v1 nao tinha.
+**Estava declarado fora de escopo, e a declaracao era FALSA (@3).** A v2 dizia
+que testar `main()` fim-a-fim exigiria fixture de base completa, porque `BASE`,
+`BRUTOS` e `AON_DUMP` sao hardcoded a partir de `AQUI` (`portoes.py:28-31`) sem
+parametro de injecao. O passe adversarial derrubou isso na pratica: monkeypatch
+de `portoes.BASE`/`COBERTURA` mais quatro funcoes basta, com base sintetica em
+tmpdir -- fixture nenhuma.
+
+Isso importava porque a v2, sem esse teste, deixava passar verde a implementacao
+mais errada possivel: `if gravar or True:` no bloco de gravacao de `main()`. A
+decisao pura estava travada e a FIACAO nao -- exatamente o incidente que o repo
+ja registra em `pipeline/testes/test_portoes.py:253-259` (teste de funcao verde
+com dado emitido errado). `TestMainFimAFim` fecha isso, e foi validada pelo
+unico criterio que vale: sabotar `main()` e ver o teste reprovar.
 
 ### Os testes, consolidados
 
@@ -543,8 +561,10 @@ comando a mao, e o TODO 121 e a proxima vez que isso acontece.
   guarda so a **ultima** gravacao (decisao 6); um documento em `docs/`
   continua sendo o registro completo, historico, quando o caso pede tabela e
   evidencia, como os exemplos ja existentes.
-- **Nao testa `main()` fim-a-fim.** Declarado na decisao 7: exigiria fixture
-  de base completa, fora de escopo.
+- ~~**Nao testa `main()` fim-a-fim.**~~ **CAIU em @3.** A justificativa
+  ("exigiria fixture de base completa") foi derrubada pelo passe adversarial e
+  o teste existe: `TestMainFimAFim`, com monkeypatch e base sintetica em
+  tmpdir. Ver decisao 7.
 - **Nao atualiza os documentos listados na secao 8 como desatualizados**
   (`specs/2026-08-01-remover-kingmaker.md:538`,
   `docs/2026-08-01_linha-de-base-de-cobertura-fusao-42.md`). Fica para o
