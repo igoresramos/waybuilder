@@ -13,13 +13,13 @@ Este relatorio existe porque **contagem sozinha nao prova nada**: 125 remocoes E
 
 ## Efeito no portao 9 (censo do AoN)
 
-- background: 7 ausencia(s), 7 id(s) aceito(s)
-- equipment: 30 ausencia(s), 30 id(s) aceito(s)
+- background: 7 ausencia(s), 7 id(s) aceito(s)  <- FUNDIR POR UNIAO: a categoria ja existe no censo curado
+- equipment: 30 ausencia(s), 30 id(s) aceito(s)  <- FUNDIR POR UNIAO: a categoria ja existe no censo curado
 - feat: 29 ausencia(s), 29 id(s) aceito(s)  <- FUNDIR POR UNIAO: a categoria ja existe no censo curado
-- ritual: 1 ausencia(s), 1 id(s) aceito(s)
-- skill: 14 ausencia(s), 16 id(s) aceito(s)
-- spell: 10 ausencia(s), 10 id(s) aceito(s)
-- trait: 31 ausencia(s), 31 id(s) aceito(s)
+- ritual: 1 ausencia(s), 1 id(s) aceito(s)  <- FUNDIR POR UNIAO: a categoria ja existe no censo curado
+- skill: 14 ausencia(s), 16 id(s) aceito(s)  <- FUNDIR POR UNIAO: a categoria ja existe no censo curado
+- spell: 10 ausencia(s), 10 id(s) aceito(s)  <- FUNDIR POR UNIAO: a categoria ja existe no censo curado
+- trait: 31 ausencia(s), 31 id(s) aceito(s)  <- FUNDIR POR UNIAO: a categoria ja existe no censo curado
 
 Fragmento pronto em `base/_kingmaker_ausencias.json` -- fundir a mao em `pipeline/censo_ausencias.json`.
 

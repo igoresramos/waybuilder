@@ -1,13 +1,13 @@
 # Categoria de feat derivada do trait
 
-- preenchidos: **161**
+- preenchidos: **160**
 - ainda sem resposta: **0**
 
 | categoria (de onde) | registros |
 |---|---:|
 | class (trait-de-classe) | 92 |
 | ancestry (trait-de-ancestria) | 50 |
-| ancestry (trait-de-heranca) | 11 |
+| ancestry (trait-de-heranca) | 10 |
 | class (trait) | 8 |
 
 ## Amostra

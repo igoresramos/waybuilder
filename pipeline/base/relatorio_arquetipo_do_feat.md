@@ -1,6 +1,6 @@
 # Arquetipo do feat
 
-- feats re-ancorados pelo `requires`: **37**
+- feats re-ancorados pelo `requires`: **36**
 - sem ancora (ficam como estao): **33**
 
 Chutar arquetipo por semelhanca de nome poria o feat na lista ERRADA, que e pior que deixa-lo sem lista. `Skill Mastery` aceita Rogue OU Investigator -- ancorar num dos dois seria escolher.
@@ -19,7 +19,6 @@ Chutar arquetipo por semelhanca de nome poria o feat na lista ERRADA, que e pior
 | `wb:archetype/exemplar` | 1 |
 | `wb:archetype/herbalist` | 1 |
 | `wb:archetype/poisoner` | 1 |
-| `wb:archetype/zombie` | 1 |
 | `wb:archetype/mortal-herald` | 1 |
 | `wb:archetype/ghost` | 1 |
 | `wb:archetype/sterling-dynamo` | 1 |

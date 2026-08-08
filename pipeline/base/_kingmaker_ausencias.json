@@ -16,6 +16,7 @@
     "background-342",
     "background-343"
    ],
+   "_fundir": "`background` JA EXISTE em pipeline/censo_ausencias.json com 7 id(s) aceito(s) por outro motivo. FUNDIR POR UNIAO: acrescentar estes ids aos que ja estao la e juntar os dois motivos. SUBSTITUIR o verbete deixa as ausencias antigas sem decisao e o portao 9 segue vermelho.",
    "por_id": {
     "background-337": "Borderlands Pioneer",
     "background-338": "Brevic Noble",
@@ -63,6 +64,7 @@
     "equipment-1763-1558",
     "equipment-1763-1559"
    ],
+   "_fundir": "`equipment` JA EXISTE em pipeline/censo_ausencias.json com 30 id(s) aceito(s) por outro motivo. FUNDIR POR UNIAO: acrescentar estes ids aos que ja estao la e juntar os dois motivos. SUBSTITUIR o verbete deixa as ausencias antigas sem decisao e o portao 9 segue vermelho.",
    "por_id": {
     "equipment-1742": "Azure Lily Pollen",
     "equipment-1743": "Briar",
@@ -132,7 +134,7 @@
     "feat-3923",
     "feat-3924"
    ],
-   "_fundir": "`feat` JA EXISTE em pipeline/censo_ausencias.json com 5 id(s) aceito(s) por outro motivo. FUNDIR POR UNIAO: acrescentar estes ids aos que ja estao la e juntar os dois motivos. SUBSTITUIR o verbete deixa as ausencias antigas sem decisao e o portao 9 segue vermelho.",
+   "_fundir": "`feat` JA EXISTE em pipeline/censo_ausencias.json com 34 id(s) aceito(s) por outro motivo. FUNDIR POR UNIAO: acrescentar estes ids aos que ja estao la e juntar os dois motivos. SUBSTITUIR o verbete deixa as ausencias antigas sem decisao e o portao 9 segue vermelho.",
    "por_id": {
     "feat-3896": "Triumphant Boast",
     "feat-3897": "That's Not Natural!",
@@ -173,6 +175,7 @@
    "ids_aceitos": [
     "ritual-97"
    ],
+   "_fundir": "`ritual` JA EXISTE em pipeline/censo_ausencias.json com 1 id(s) aceito(s) por outro motivo. FUNDIR POR UNIAO: acrescentar estes ids aos que ja estao la e juntar os dois motivos. SUBSTITUIR o verbete deixa as ausencias antigas sem decisao e o portao 9 segue vermelho.",
    "por_id": {
     "ritual-97": "Incarnate Ancestry"
    }
@@ -200,6 +203,7 @@
     "skill-32",
     "skill-33"
    ],
+   "_fundir": "`skill` JA EXISTE em pipeline/censo_ausencias.json com 16 id(s) aceito(s) por outro motivo. FUNDIR POR UNIAO: acrescentar estes ids aos que ja estao la e juntar os dois motivos. SUBSTITUIR o verbete deixa as ausencias antigas sem decisao e o portao 9 segue vermelho.",
    "nota_ids_aceitos": "a lista tem 16 ids e nao 14: os demais sao docs do AoN dos mesmos registros removidos que HOJE nao aparecem como ausentes por colisao de nome com registro que fica. A decisao e a mesma para todos; registrar so os visiveis os deixa quebrando o build no dia em que a colisao mudar.",
    "por_id": {
     "skill-18": "Agriculture",
@@ -235,6 +239,7 @@
     "spell-1237",
     "spell-1238"
    ],
+   "_fundir": "`spell` JA EXISTE em pipeline/censo_ausencias.json com 10 id(s) aceito(s) por outro motivo. FUNDIR POR UNIAO: acrescentar estes ids aos que ja estao la e juntar os dois motivos. SUBSTITUIR o verbete deixa as ausencias antigas sem decisao e o portao 9 segue vermelho.",
    "por_id": {
     "spell-1229": "Inkshot",
     "spell-1230": "Phantasmal Protagonist",
@@ -286,6 +291,7 @@
     "trait-465",
     "trait-466"
    ],
+   "_fundir": "`trait` JA EXISTE em pipeline/censo_ausencias.json com 31 id(s) aceito(s) por outro motivo. FUNDIR POR UNIAO: acrescentar estes ids aos que ja estao la e juntar os dois motivos. SUBSTITUIR o verbete deixa as ausencias antigas sem decisao e o portao 9 segue vermelho.",
    "por_id": {
     "trait-434": "Tech",
     "trait-435": "Wild Hunt",
