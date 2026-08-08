@@ -310,5 +310,161 @@ class TestUniaoDeTraitsNoArtefato(unittest.TestCase):
             self.assertNotIn("mythic", dfa[0].get("traits") or [])
 
 
+class TestFlagAceitarQueda(unittest.TestCase):
+    """`--aceitar-queda` perdoa so a catraca, nunca o invariante.
+
+    Spec: specs/2026-08-08-perdao-seletivo-de-portao.md. So conjuntos
+    sinteticos e `argv` sintetico -- corre sempre, mesmo sem base emitida.
+    """
+
+    def test_catraca_constante_e_4_10_11(self):
+        import portoes
+        self.assertEqual(portoes.CATRACAS, {4, 10, 11})
+
+    def test_perdoa_subconjunto_da_catraca(self):
+        import portoes
+        for reprovados in ({4}, {4, 11}):
+            perdoados, fora, motivo = portoes.decidir_perdao(reprovados, [])
+            self.assertEqual(perdoados, reprovados)
+            self.assertEqual(fora, set())
+            self.assertEqual(motivo, "")
+
+    def test_nao_perdoa_portao_fora_da_catraca(self):
+        import portoes
+        perdoados, fora, motivo = portoes.decidir_perdao({3}, [])
+        self.assertEqual(perdoados, set())
+        self.assertEqual(fora, {3})
+        self.assertEqual(motivo, "fora_da_catraca")
+
+    def test_nao_perdoa_mistura_de_catraca_com_invariante(self):
+        import portoes
+        # `4` e catraca, `3` nao -- e a mistura NAO perdoa nada, nem o `4`.
+        perdoados, fora, motivo = portoes.decidir_perdao({3, 4}, [])
+        self.assertEqual(perdoados, set())
+        self.assertEqual(fora, {3})
+        self.assertEqual(motivo, "fora_da_catraca")
+
+    def test_nao_perdoa_com_fonte_desligada(self):
+        import portoes
+        # `4` e catraca pura -- se o bloqueio fosse por "fora da catraca" a
+        # mensagem mentiria. Veio de `desligados`, e o motivo tem que dizer isso.
+        perdoados, fora, motivo = portoes.decidir_perdao({4}, [2])
+        self.assertEqual(perdoados, set())
+        self.assertEqual(motivo, "fonte_desligada")
+
+    def test_conjunto_vazio_e_no_op(self):
+        import portoes
+        perdoados, fora, motivo = portoes.decidir_perdao(set(), [])
+        self.assertEqual(perdoados, set())
+        self.assertEqual(fora, set())
+        self.assertEqual(motivo, "")
+
+    def test_portao_7_nunca_aparece_em_reprovados_na_fase_final(self):
+        import portoes
+        candidatos = [fases for num, _, _, fases in portoes.PORTOES if num == 7]
+        self.assertEqual(candidatos, [("pre-fusao",)])
+
+    def test_guarda_de_fase_recusa_flags_fora_da_final(self):
+        import io
+        import contextlib
+        import portoes
+        mtime_antes = os.path.getmtime(portoes.COBERTURA)
+        argv_antes = sys.argv
+        try:
+            sys.argv = ["portoes.py", "--fase", "pre-fusao", "--gravar-cobertura"]
+            erro = io.StringIO()
+            with contextlib.redirect_stderr(erro):
+                codigo = portoes.main()
+        finally:
+            sys.argv = argv_antes
+        self.assertEqual(codigo, 2)
+        self.assertIn("--fase final", erro.getvalue())
+        self.assertEqual(os.path.getmtime(portoes.COBERTURA), mtime_antes)
+
+    def test_portao_10_mede_piorou_mesmo_gravando(self):
+        import portoes
+        linha_de_base = os.path.join(RAIZ, "base", "_cobertura_grants.json")
+        with open(linha_de_base) as fh:
+            conteudo_original = fh.read()
+        argv_antes = sys.argv
+        try:
+            # base sintetica: 500 registros de um kind que nunca respondeu
+            # `grants_completos`, contra uma linha de base que tinha so 0.
+            base_sintetica = [{"id": f"wb:feat/x{i}", "kind": "feat"}
+                              for i in range(500)]
+            with open(linha_de_base, "w") as fh:
+                json.dump({"sem_resposta": 0}, fh)
+            sys.argv = ["portoes.py", "--fase", "final", "--gravar-cobertura"]
+            n, detalhe = portoes.portao_10_cobertura_de_grants(base_sintetica, {})
+        finally:
+            sys.argv = argv_antes
+            with open(linha_de_base, "w") as fh:
+                fh.write(conteudo_original)
+        self.assertGreater(n, 0, "portao 10 nao acusou piora sob --gravar-cobertura")
+
+
+class TestResolverGravacao(unittest.TestCase):
+    """`resolver_gravacao` -- decide e monta mensagens, nunca toca disco.
+
+    Spec: specs/2026-08-08-perdao-seletivo-de-portao.md, decisao 7. Um metodo
+    por caminho: perdao aplicado, fora da catraca, sem `--motivo`, fonte
+    desligada.
+    """
+
+    def test_perdao_aplicado_grava_com_motivo(self):
+        import portoes
+        argv = ["portoes.py", "--gravar-cobertura", "--aceitar-queda",
+                "--motivo", "queda intencional, consolidacao de duplicata"]
+        codigo, gravar, motivo_txt, linhas = portoes.resolver_gravacao(
+            1, [], {4}, argv)
+        self.assertEqual(codigo, 0)
+        self.assertTrue(gravar)
+        self.assertEqual(motivo_txt, "queda intencional, consolidacao de duplicata")
+        self.assertTrue(any("aceita explicitamente" in l for l in linhas))
+
+    def test_fora_da_catraca_nao_grava(self):
+        import portoes
+        argv = ["portoes.py", "--gravar-cobertura", "--aceitar-queda",
+                "--motivo", "x"]
+        codigo, gravar, motivo_txt, linhas = portoes.resolver_gravacao(
+            2, [], {3, 4}, argv)
+        self.assertEqual(codigo, 1)
+        self.assertFalse(gravar)
+        self.assertIsNone(motivo_txt)
+        self.assertTrue(any("nao sao catraca" in l for l in linhas))
+
+    def test_sem_motivo_recusa_com_codigo_2(self):
+        import portoes
+        argv = ["portoes.py", "--gravar-cobertura", "--aceitar-queda"]
+        codigo, gravar, motivo_txt, linhas = portoes.resolver_gravacao(
+            1, [], {4}, argv)
+        self.assertEqual(codigo, 2)
+        self.assertFalse(gravar)
+        self.assertIsNone(motivo_txt)
+        self.assertTrue(any("--motivo" in l for l in linhas))
+
+    def test_fonte_desligada_nao_grava_e_nao_diz_fora_da_catraca(self):
+        import portoes
+        argv = ["portoes.py", "--gravar-cobertura", "--aceitar-queda",
+                "--motivo", "x"]
+        codigo, gravar, motivo_txt, linhas = portoes.resolver_gravacao(
+            1, [2], {4}, argv)
+        self.assertEqual(codigo, 1)
+        self.assertFalse(gravar)
+        self.assertIsNone(motivo_txt)
+        self.assertTrue(any("nao medido" in l for l in linhas))
+        self.assertFalse(any("nao sao catraca" in l for l in linhas))
+
+    def test_reprovados_vazio_e_no_op_e_grava_limpo(self):
+        import portoes
+        argv = ["portoes.py", "--gravar-cobertura", "--aceitar-queda",
+                "--motivo", "x"]
+        codigo, gravar, motivo_txt, linhas = portoes.resolver_gravacao(
+            0, [], set(), argv)
+        self.assertEqual(codigo, 0)
+        self.assertTrue(gravar)
+        self.assertIsNone(motivo_txt)
+
+
 if __name__ == "__main__":
     unittest.main()

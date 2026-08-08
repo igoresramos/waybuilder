@@ -811,6 +811,16 @@ def portao_10_cobertura_de_grants(base, ctx):
     for k, n in sem_resposta.most_common(12):
         detalhe.append(f"  - `{k}`: {n} de {n + com_resposta.get(k, 0)}")
 
+    # `piorou` e calculado SEMPRE, antes de olhar a flag -- spec
+    # `2026-08-08-perdao-seletivo-de-portao.md`, decisao 3. Antes, o
+    # `return 0, detalhe` do bloco `--gravar-cobertura` abaixo tornava este
+    # calculo inalcancavel nessa rodada, e o portao saia verde
+    # incondicionalmente mesmo com `sem_resposta` piorando muito.
+    piorou = max(0, hoje - antes) if antes is not None else 0
+    if piorou:
+        detalhe.insert(0, f"**PIOROU em {piorou} registros** -- alguem parou de "
+                          f"responder `{CAMPO}`")
+
     if "--gravar-cobertura" in sys.argv:
         # NAO gravar aqui. Gravar dentro do portao rebaixa a referencia antes
         # de o run saber se passou: com 3 portoes vermelhos o processo imprimia
@@ -823,16 +833,12 @@ def portao_10_cobertura_de_grants(base, ctx):
         _PENDENTE["grants"] = hoje
         detalhe.append(f"linha de base pendente ({hoje}) -- "
                        f"gravada no fim, se o run inteiro passar")
-        return 0, detalhe
+        return piorou, detalhe          # ANTES: `return 0, detalhe` -- fixo aqui
 
     if antes is None:
         detalhe.append("sem linha de base -- rode com `--gravar-cobertura` "
                        "para fixar a de hoje. Nao reprova nesta rodada.")
         return 0, detalhe
-    piorou = max(0, hoje - antes)
-    if piorou:
-        detalhe.insert(0, f"**PIOROU em {piorou} registros** -- alguem parou de "
-                          f"responder `{CAMPO}`")
     return piorou, detalhe
 
 
@@ -909,12 +915,91 @@ PORTOES = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# `--aceitar-queda` -- perdoa so a catraca, nunca o invariante
+# Spec: specs/2026-08-08-perdao-seletivo-de-portao.md
+# ---------------------------------------------------------------------------
+
+# Os tres portoes que comparam a base de HOJE contra uma linha de base gravada
+# do BUILD ANTERIOR (`_cobertura.json`/`_cobertura_grants.json`) -- "cair"
+# pode ser decisao (consolidar duplicata, remover conteudo). Os outros oito
+# comparam contra um criterio ABSOLUTO, que nao tem "build anterior" nenhum --
+# nao existe queda intencional de "license ausente". O portao 9 fica de fora
+# de proposito: o gabarito dele e o AoN (fonte EXTERNA), nao o build anterior
+# (ver spec, secao 1).
+CATRACAS = {4, 10, 11}
+
+
+def decidir_perdao(reprovados: set, desligados: list) -> tuple[set, set, str]:
+    """Devolve (perdoados, fora, motivo).
+
+    `motivo` e '' quando `perdoados` nao esta vazio (ou quando `reprovados`
+    esta vazio -- no-op). Nos outros dois casos ele diz POR QUE `fora` nao foi
+    perdoado -- nunca inferir isso a partir de `fora` sozinho.
+    """
+    if desligados:
+        return set(), set(reprovados), "fonte_desligada"
+    fora = reprovados - CATRACAS
+    if fora:
+        return set(), fora, "fora_da_catraca"
+    return set(reprovados), set(), ""
+
+
+def resolver_gravacao(falhou, desligados, reprovados, argv):
+    """So decide e monta mensagens -- NAO toca disco.
+
+    Devolve (codigo_saida, gravar: bool, motivo_txt: str | None,
+    linhas_stdout: list[str]). `main()` grava `_cobertura.json` (com
+    `motivo_txt` dentro, decisao 6) e `_cobertura_grants.json` somente se
+    `gravar` vier True.
+    """
+    if "--aceitar-queda" not in argv:
+        if falhou or desligados:
+            motivo_msg = (f"{falhou} portao(es) falhando" if falhou
+                          else f"portao(es) {desligados} nao medido(s)")
+            return (1 if falhou else 0), False, None, [
+                f"  linha de base NAO gravada -- {motivo_msg}"]
+        return 0, True, None, []
+
+    if "--motivo" not in argv:
+        return 2, False, None, ["--motivo e obrigatorio com --aceitar-queda"]
+    motivo_txt = argv[argv.index("--motivo") + 1]
+    if not motivo_txt:
+        return 2, False, None, ["--motivo e obrigatorio com --aceitar-queda"]
+
+    perdoados, fora, motivo = decidir_perdao(reprovados, desligados)
+    if motivo == "fonte_desligada":
+        return (1 if falhou else 0), False, None, [
+            f"  linha de base NAO gravada -- portao(es) {desligados} "
+            f"nao medido(s)"]
+    if motivo == "fora_da_catraca":
+        return (1 if falhou else 0), False, None, [
+            f"  --aceitar-queda NAO se aplica: portao(s) {fora} nao sao "
+            f"catraca -- nada foi perdoado"]
+    if perdoados:
+        return 0, True, motivo_txt, [
+            f"  queda de cobertura aceita explicitamente (--aceitar-queda) "
+            f"-- portao(s) {perdoados} -- motivo: \"{motivo_txt}\""]
+    # `reprovados` vazio (e `desligados` tambem, senao ja teria caido no
+    # ramo `fonte_desligada` acima): nada para perdoar, no-op silencioso.
+    return 0, True, None, []
+
+
 def main():
     fase = "final"
     if "--fase" in sys.argv:
         fase = sys.argv[sys.argv.index("--fase") + 1]
     if fase not in ("pre-fusao", "final"):
         print(f"fase invalida: {fase}", file=sys.stderr)
+        return 2
+    # Sem guarda, `--gravar-cobertura`/`--aceitar-queda` numa fase que nao
+    # roda os portoes de catraca (3, 4, 8, 9, 10, 11 so existem em `final`)
+    # gravava uma linha de base que as tres catracas jamais compararam nada
+    # naquela rodada. Spec: secao 2, decisao 2.
+    if fase != "final" and ("--gravar-cobertura" in sys.argv
+                             or "--aceitar-queda" in sys.argv):
+        print("--gravar-cobertura/--aceitar-queda so valem em --fase final",
+              file=sys.stderr)
         return 2
 
     base = json.load(open(f"{BASE}/index.json"))
@@ -924,7 +1009,7 @@ def main():
 
     linhas = [f"# Portoes de qualidade -- fase `{fase}`", "",
               f"- registros avaliados: **{len(base)}**", ""]
-    falhou = 0
+    reprovados = set()
     desligados = []
     for num, nome, fn, fases in PORTOES:
         if fase not in fases:
@@ -944,39 +1029,55 @@ def main():
             linhas.append("")
             continue
         ok = n == 0
-        falhou += 0 if ok else 1
+        if not ok:
+            reprovados.add(num)
         print(f"  portao {num}  {'OK  ' if ok else 'FALHA'}  {nome}: {n}")
         linhas.append(f"## Portao {num} -- {nome}\n")
         linhas.append(f"**{'PASSOU' if ok else 'FALHOU'}** -- {n} ocorrencia(s).\n")
         linhas += [f"- {d}" for d in detalhe]
         linhas.append("")
 
+    falhou = len(reprovados)   # mesma leitura de hoje, para o resto do main() nao mudar
+
     if desligados:
         linhas.insert(3, f"- portoes NAO MEDIDOS (fonte ausente): "
                          f"**{', '.join(str(d) for d in desligados)}**\n")
 
+    codigo_saida = 1 if falhou else 0
     if "--gravar-cobertura" in sys.argv:
-        # so fixa a linha de base a partir de um build limpo: gravar depois de
-        # falhar rebaixa a referencia e a regressao e acusada uma vez so.
         # `--aceitar-queda` e a saida para queda INTENCIONAL (consolidar
-        # duplicata, por exemplo): exige a flag explicita, entao o rebaixamento
-        # vira decisao registrada no comando, nunca efeito colateral.
-        if "--aceitar-queda" in sys.argv and falhou and not desligados:
-            print("  queda de cobertura aceita explicitamente (--aceitar-queda)")
-            falhou = 0
-        if falhou or desligados:
-            motivo = (f"{falhou} portao(es) falhando" if falhou
-                      else f"portao(es) {desligados} nao medido(s)")
-            print(f"  linha de base NAO gravada -- {motivo}")
-        else:
+        # duplicata, por exemplo), e so perdoa a CATRACA -- nunca um portao de
+        # invariante absoluto. `resolver_gravacao` decide isso sem tocar
+        # disco; so aqui e que a decisao vira arquivo.
+        codigo_saida, gravar, motivo_txt, linhas_stdout = resolver_gravacao(
+            falhou, desligados, reprovados, sys.argv)
+        if codigo_saida == 2:
+            for l in linhas_stdout:
+                print(l, file=sys.stderr)
+            return 2
+        for l in linhas_stdout:
+            print(l)
+        if codigo_saida == 0:
+            falhou = 0   # perdoado: o resumo/relatorio reflete que passou
+        if gravar:
             json.dump({"total": len(base),
                        "por_kind": dict(collections.Counter(r.get("kind") for r in base)),
                        # o portao 11 mora no MESMO arquivo do 4 de proposito:
                        # linha de base em dois lugares e um lugar para esquecer
                        # de gravar.
-                       "por_campo_critico": dict(_contar_campo_critico(base))},
+                       "por_campo_critico": dict(_contar_campo_critico(base)),
+                       # o motivo do perdao mora AQUI, nao so no relatorio: o
+                       # relatorio e reescrito a cada rodada (`"w"` mais
+                       # abaixo) e nao serve de trilha. Spec, decisao 6.
+                       "gravacao": {"perdoados": sorted(reprovados),
+                                    "motivo": motivo_txt} if motivo_txt else None},
                       open(COBERTURA, "w"), indent=1)
             print(f"  linha de base de cobertura gravada em {COBERTURA}")
+            if motivo_txt:
+                linhas.insert(3, f"- `--aceitar-queda` perdoou o(s) portao(es) "
+                                 f"**{', '.join(str(p) for p in sorted(reprovados))}** "
+                                 f"(catraca) nesta rodada -- motivo: "
+                                 f"\"{motivo_txt}\"\n")
             if "grants" in _PENDENTE:
                 json.dump({"sem_resposta": _PENDENTE["grants"]},
                           open(f"{BASE}/_cobertura_grants.json", "w"))
@@ -985,7 +1086,7 @@ def main():
     open(f"{BASE}/relatorio_portoes_{fase}.md", "w").write("\n".join(linhas) + "\n")
     print(f"-> base/relatorio_portoes_{fase}.md   "
           f"({'todos passaram' if not falhou else str(falhou) + ' portao(es) falhando'})")
-    return 1 if falhou else 0
+    return codigo_saida
 
 
 if __name__ == "__main__":
