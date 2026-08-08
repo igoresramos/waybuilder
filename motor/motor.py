@@ -3633,7 +3633,7 @@ class Personagem:
                 return True
             # RAW: feat de ARQUETIPO pode ser gasto num slot de feat de classe --
             # e literalmente assim que se entra num arquetipo no PF2e oficial.
-            # Nenhuma das 226 dedicacoes carrega trait de classe, entao exigir a
+            # Nenhuma das 225 dedicacoes carrega trait de classe, entao exigir a
             # trait tornava todas inalcancaveis por este slot, e a unica porta
             # para dedicacao virava o slot de Free Archetype. Num projeto cuja
             # regra da casa SUBSTITUI a dedicacao, o caminho RAW tem de continuar
