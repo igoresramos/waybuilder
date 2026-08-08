@@ -87,7 +87,10 @@ def registro(rid, nome, dados, fonte):
         "id": rid, "kind": "stat-formula", "name": nome,
         "level": None, "traits": [], "rarity": "common",
         "source": fonte, "requires": None, "grants": [],
-        "mechanized": True, "grants_completos": None, "requires_parseado": True,
+        # `mechanized == bool(grants)` e invariante da v1. A mecanica destes
+        # registros mora em `formula`, nao em `grants` -- `grants` fica vazio
+        # de proposito, entao `mechanized` tem de acompanhar, nao contradizer.
+        "mechanized": False, "grants_completos": None, "requires_parseado": True,
         "text": None, "xref": {}, "formula": dados,
         "prov": {"name": "waybuilder", "traits": "waybuilder",
                  "rarity": "waybuilder", "source": "aon",

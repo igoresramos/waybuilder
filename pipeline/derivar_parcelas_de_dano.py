@@ -154,6 +154,11 @@ def main() -> int:
                 reg.get("prov", {}).get("grants") or "foundry:rule-elements"
             ws_tocados.append(reg["id"])
             ws_relatorio.append((reg["id"], json.dumps(efeito, ensure_ascii=False)))
+        # `mechanized == bool(grants)` e invariante da v1, e o reconciliador
+        # (que a deriva) roda MUITO antes deste passo. Fora do `if` de cima de
+        # proposito: reprocessar um registro que ja tem `weapon_specialization`
+        # (rerun idempotente) tambem precisa manter o campo sincronizado.
+        reg["mechanized"] = bool(grants)
 
     # -- dano de furia --------------------------------------------------------
     # os graus amarram na feature que o nivel compra, lida da progressao do

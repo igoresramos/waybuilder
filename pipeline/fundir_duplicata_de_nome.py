@@ -202,6 +202,11 @@ def fundir(vencedor: dict, perdedor: dict, motivo: str) -> dict:
     herdou_grants = not (vencedor.get("grants") or []) and bool(perdedor.get("grants"))
     grants, divergiu = unir_grants(vencedor, perdedor)
     vencedor["grants"] = grants
+    # `mechanized == bool(grants)` e invariante da v1 (reconciliador, MUITO
+    # antes deste passo). A fusao herda `grants` do perdedor sem tocar
+    # `mechanized` do vencedor -- mesma correcao que `unificar_efeitos.py` e
+    # `derivar_concessao_de_ator.py` ja fazem ao mexer em `grants`.
+    vencedor["mechanized"] = bool(grants)
     if herdou_grants:
         pv, pp = vencedor.get("prov"), perdedor.get("prov")
         if isinstance(pv, dict) and isinstance(pp, dict) and "grants" in pp:
