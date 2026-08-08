@@ -75,11 +75,23 @@ const c1 = await casa();
 await p.waitForTimeout(600);
 const c2 = await casa();
 
+const casaFicaParada = c1 === c2;
+
+// mesma lacuna das demais sondas de avatar sem gate: `anda`/`casaFicaParada`
+// ja eram calculados, so faltava sair != 0 quando o palco nao anima ou a
+// casa anima (as duas exigencias do dono descritas no cabecalho)
+const falhas = [];
+for (const [anim, mudou] of Object.entries(anda))
+  if (!mudou) falhas.push(`animacao "${anim}": o palco NAO mudou de quadro`);
+if (!casaFicaParada) falhas.push("a casa do picker animou -- deveria ficar parada");
+if (erros.length) falhas.push(`erros de pagina: ${erros.join(" | ")}`);
+
 console.log(JSON.stringify({
   corpos, animacoes,
   pecasDeCabeloPorCorpo: porCorpo,
   palcoAnima: anda,
-  casaFicaParada: c1 === c2,
-  erros,
+  casaFicaParada,
+  erros, falhas,
 }, null, 1));
 await b.close();
+process.exit(falhas.length === 0 ? 0 : 1);

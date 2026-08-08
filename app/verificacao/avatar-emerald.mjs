@@ -23,10 +23,19 @@ const achou = await alvo.count();
 if (achou) { await alvo.first().click(); await p.waitForTimeout(1800); }
 const depois = await px();
 const surgiram = depois.filter((c) => !antes.includes(c));
+const mudou = surgiram.length > 0;
+
+// mesma lacuna das outras sondas de avatar sem gate: o script sempre
+// calculou `mudou`/`achou`, so faltava sair != 0 quando a cor nao pinta
+const falhas = [];
+if (achou === 0) falhas.push('cor "emerald" nao foi oferecida no picker de cabelo');
+if (!mudou) falhas.push('trocar para "emerald" nao mudou nenhum pixel no canvas do picker');
+
 console.log(JSON.stringify({
   achouEmerald: achou > 0,
   coresQueSurgiram: surgiram.length,
   daRampaEmerald: RAMPA_EMERALD.filter((c) => surgiram.includes(c)).length,
-  mudou: surgiram.length > 0,
+  mudou, falhas,
 }, null, 1));
 await b.close();
+process.exit(falhas.length === 0 ? 0 : 1);

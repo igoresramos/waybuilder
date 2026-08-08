@@ -41,18 +41,30 @@ if (temUniversal) {
   depoisUniversal = await amostra();
 }
 
+const coerente = depois.rosto === depois.torso;
+const universalCoerente = depoisUniversal !== null
+  && depoisUniversal.rosto === depoisUniversal.torso;
+const seg = erros.filter((e) => /SecurityError/i.test(e));
+
+// o script sempre computou a comparacao (`coerente`); so faltava o gate --
+// sem process.exit ele sempre saia 0, tornando o assert mudo
+const falhas = [];
+if (!coerente) falhas.push(`rosto e torso divergem apos trocar tom: rosto=${depois.rosto} torso=${depois.torso}`);
+if (temUniversal && !universalCoerente) falhas.push(`com paleta all.lpcr: rosto e torso divergem: rosto=${depoisUniversal.rosto} torso=${depoisUniversal.torso}`);
+if (seg.length) falhas.push(`SecurityError: ${seg[0]}`);
+
 console.log(JSON.stringify({
   tonsOferecidos: oferecidos,
   tonsDeAllLpcr: temUniversal,
   antes, depois,
   rostoMudou: antes.rosto !== depois.rosto,
   torsoMudou: antes.torso !== depois.torso,
-  coerente: depois.rosto === depois.torso,
+  coerente,
   universal: depoisUniversal,
   universalMudou: depoisUniversal !== null
     && depoisUniversal.torso !== depois.torso,
-  universalCoerente: depoisUniversal !== null
-    && depoisUniversal.rosto === depoisUniversal.torso,
-  erros,
+  universalCoerente,
+  erros, falhas,
 }, null, 1));
 await b.close();
+process.exit(falhas.length === 0 ? 0 : 1);

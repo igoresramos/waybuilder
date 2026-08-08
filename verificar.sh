@@ -59,7 +59,7 @@ for arg in "$@"; do
         "unittest pipeline      pipeline/testes/" \
         "unittest motor         motor/testes/" \
         "vitest do porte TS     app/src/**/*.test.ts" \
-        "sondas de navegador    app/verificacao/verificar-*.mjs" \
+        "sondas de navegador    app/verificacao/verificar-*.mjs + 9 avatar-*.mjs com assert" \
         "iconics da Paizo       motor/validar_iconics.py"
       exit 0 ;;
     *) echo "argumento desconhecido: $arg" >&2; exit 2 ;;
@@ -186,10 +186,36 @@ fi
 # de contar "0 falhas" como aprovacao e o modo classico de um verificador
 # mentir: `npm ci` nao baixa o navegador (ele vem de `npx playwright install`),
 # entao a maquina limpa e exatamente o caso em que o falso verde apareceria.
-echo
-echo "${NEG}== 6/7  sondas de navegador (app/verificacao) ==${ZERO}"
+#
+# SONDAS_AVATAR (2026-08-08): 13 `avatar-*.mjs` nasceram depois de 01/08 sem
+# glob nenhum cobrindo -- nome sozinho nao distingue trava de ferramenta
+# (`avatar-cores-todos.mjs` e so dump, `avatar-direcoes.mjs` tem assert real
+# de bitmap), entao a lista abaixo veio de LER cada arquivo, nao do prefixo.
+# Ficam de fora, de proposito:
+#   avatar-cores-todos.mjs, avatar-picker.mjs, avatar-prova.mjs -- so imprimem
+#     JSON/tiram print, nenhum computa falha nem chama process.exit;
+#   avatar-offline.mjs -- idem (sem process.exit) E precisa de infra diferente
+#     (service worker so registra no build de producao + `vite preview`, nao
+#     no `vite dev` que este mecanismo sobe; forcar isso aqui violaria "nunca
+#     travar o executor" do cabecalho geral por um script que nem teria gate).
+# As 9 abaixo tem assert real (`process.exit` != 0 na falha). Rodam contra o
+# MESMO servidor das `verificar-*.mjs` (mecanismo 6 ja sobe um vite em
+# $PORTA) -- so muda a URL, que aponta pra rota de dev `#/avatar`
+# (`app/src/main.tsx:16`), e o jeito de passar: as `avatar-*.mjs` leem
+# `process.env.URL`, nao argv.
 SONDAS=(app/verificacao/verificar-*.mjs)
-N_SONDAS=${#SONDAS[@]}
+SONDAS_AVATAR=(
+  app/verificacao/avatar-cor.mjs
+  app/verificacao/avatar-cor-padronizada.mjs
+  app/verificacao/avatar-cor-que-pinta.mjs
+  app/verificacao/avatar-corpo-e-animacao.mjs
+  app/verificacao/avatar-cross-origin.mjs
+  app/verificacao/avatar-direcoes.mjs
+  app/verificacao/avatar-emerald.mjs
+  app/verificacao/avatar-heranca-de-pele.mjs
+  app/verificacao/avatar-peca-parada.mjs
+)
+N_SONDAS=$((${#SONDAS[@]} + ${#SONDAS_AVATAR[@]}))
 PORTA=5175
 if [ "$RAPIDO" = "1" ]; then
   registrar "sondas de navegador" PULADO "$N_SONDAS script(s) -- --rapido" 0 "-"
@@ -231,6 +257,17 @@ else
       # default decidir faria um deles bater em porta vazia e reprovar sozinho.
       echo "### $s" >>"$LOG"
       if ( cd app && node "verificacao/$(basename "$s")" "http://localhost:$PORTA/" ) >>"$LOG" 2>&1; then
+        S_OK=$((S_OK + 1)); echo "  ok"
+      else
+        S_FALHA=$((S_FALHA + 1)); NOMES_RUINS+=("$(basename "$s" .mjs)")
+        echo "  FALHA $(basename "$s")"
+      fi
+    done
+    for s in "${SONDAS_AVATAR[@]}"; do
+      # mesma logica, so que a URL vai por env (e o que estas leem) e aponta
+      # pra rota de dev do avatar, no MESMO servidor/porta de cima.
+      echo "### $s" >>"$LOG"
+      if ( cd app && URL="http://localhost:$PORTA/#/avatar" node "verificacao/$(basename "$s")" ) >>"$LOG" 2>&1; then
         S_OK=$((S_OK + 1)); echo "  ok"
       else
         S_FALHA=$((S_FALHA + 1)); NOMES_RUINS+=("$(basename "$s" .mjs)")
