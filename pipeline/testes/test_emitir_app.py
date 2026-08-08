@@ -11,7 +11,7 @@ O que estes testes travam:
   1  nenhum campo de build vaza para o payload
   2  o que monta ficha continua inteiro (o corte e por lista NEGRA: campo novo
      entra por padrao, senao o app perderia dado novo em silencio)
-  3  o nucleo cabe no orcamento do projeto -- PWA offline, client-side
+  3  a carga real nao incha por registro
   4  a prosa NAO viaja junto (ela sozinha e maior que o indice inteiro)
 
 Rodar: python3 -m unittest discover -s pipeline/testes -t .
@@ -26,14 +26,32 @@ PIPELINE = os.path.dirname(AQUI)
 BASE = os.path.join(PIPELINE, "base")
 APP = os.path.join(BASE, "app")
 
-# orcamento do projeto para a PRIMEIRA carga, em bytes gzip. Sai da spec: o
-# indice tem de caber em ~0,53 MB para o app rodar offline sem backend.
-ORCAMENTO_NUCLEO = int(0.53 * 1024 * 1024)
+# O teto absoluto do nucleo (recorte de 8 kinds, 0,53 MB) foi revogado pelo
+# dono em 2026-07-28 (specs/2026-07-28-ui-pathbuilder.md:161, "o importante e
+# funcionar") -- nenhum cliente baixa aquele recorte, carregarBase.ts baixa
+# TODAS as fatias do manifesto. O criterio novo mede a carga que o cliente de
+# fato baixa, por CUSTO POR REGISTRO em vez de teto absoluto: um teto absoluto
+# sobre uma base que muda de tamanho a cada pack tem prazo de validade que
+# ninguem anota (docs/2026-08-08_PO-orcamento-do-nucleo.md, secoes 1 e 3).
+#
+# 75 B/registro e calibragem inicial sobre a medicao de hoje (60,0 B/registro,
+# ver test_a_carga_real_cabe_no_custo_por_registro), nao verdade revelada. Se
+# a constante subir uma segunda vez por recalibracao legitima, e sinal de
+# tendencia (registro medio engordando), nao de ruido de teste -- reabrir a
+# conversa de produto com o dono nesse ponto (parecer, secao 6).
+CUSTO_MAX_POR_REGISTRO_GZIP = 75
 
-# o que a primeira tela precisa: escolher classe, ancestria, background e feat.
-# Equipamento, magia e catalogo de referencia entram sob demanda.
-NUCLEO = ("class", "class-feature", "feat", "ancestry", "heritage",
-          "background", "archetype", "skill")
+
+def custo_por_registro_gzip(por_kind: dict, registros: int) -> float:
+    """A soma gzip de todas as fatias do manifesto, dividida pelos registros.
+
+    Extraida do teste para poder provar a PROPRIEDADE do criterio com
+    manifestos sinteticos (ver TestCustoPorRegistroEhCriterio), sem depender
+    do payload real emitido em disco: o criterio tem de disparar em INCHACO
+    POR REGISTRO (campo novo vazando pela lista negra) e ficar quieto em
+    crescimento legitimo de conteudo (parecer, secao 3)."""
+    soma_gzip = sum(f["gzip_bytes"] for f in por_kind.values())
+    return soma_gzip / registros
 
 
 def existe():
@@ -59,13 +77,23 @@ class TestPayloadDoApp(unittest.TestCase):
         self.assertLess(self.manifesto["gzip_indice_completo"],
                         self.manifesto["gzip_indice_de_build"] * 0.75)
 
-    def test_o_nucleo_cabe_no_orcamento(self):
-        fatias = self.manifesto["por_kind"]
-        nucleo = sum(fatias[k]["gzip_bytes"] for k in NUCLEO if k in fatias)
+    def test_a_carga_real_cabe_no_custo_por_registro(self):
+        """Contrapeso da lista negra (test_o_que_monta_ficha_continua_inteiro):
+        campo novo entra no payload por padrao, entao um extrator que emita um
+        campo gordo sem ninguem por-lo em DESCARTAR viaja para os 20 mil
+        registros sem decisao. Custo por registro pega esse vazamento porque
+        ele sobe a media da base inteira; crescimento legitimo de CONTEUDO nao
+        move a media, so a soma (docs/2026-08-08_PO-orcamento-do-nucleo.md,
+        secoes 3 e 4)."""
+        por_kind = self.manifesto["por_kind"]
+        registros = self.manifesto["registros"]
+        soma_gzip = sum(f["gzip_bytes"] for f in por_kind.values())
+        custo = custo_por_registro_gzip(por_kind, registros)
         self.assertLessEqual(
-            nucleo, ORCAMENTO_NUCLEO,
-            f"nucleo em {nucleo / 1048576:.2f} MB gzip, orcamento "
-            f"{ORCAMENTO_NUCLEO / 1048576:.2f} MB")
+            custo, CUSTO_MAX_POR_REGISTRO_GZIP,
+            f"soma gzip {soma_gzip} B, {registros} registros, "
+            f"{custo:.1f} B/registro -- acima do limite de "
+            f"{CUSTO_MAX_POR_REGISTRO_GZIP} B/registro")
 
     def test_nao_perde_registro(self):
         with open(os.path.join(BASE, "index.json"), encoding="utf-8") as fh:
@@ -117,6 +145,40 @@ class TestPayloadDoApp(unittest.TestCase):
         declarado = self.manifesto["gzip_indice_completo"]
         self.assertLess(abs(real - declarado), max(2048, declarado * 0.02),
                         f"manifesto diz {declarado}, arquivo tem {real}")
+
+
+class TestCustoPorRegistroEhCriterio(unittest.TestCase):
+    """Prova a PROPRIEDADE do criterio de custo por registro com manifestos
+    sinteticos, independente do payload real em disco: ele tem de disparar em
+    INCHACO POR REGISTRO e ficar quieto em CRESCIMENTO LEGITIMO de conteudo
+    (docs/2026-08-08_PO-orcamento-do-nucleo.md, secao 3). Sem esta prova, a
+    constante de 75 B/registro seria so mais um numero magico -- o defeito que
+    o parecer existe para matar."""
+
+    def test_dobrar_registros_no_mesmo_custo_unitario_nao_reprova(self):
+        """Base cresce em CONTEUDO -- o dobro de registros, cada um com o
+        mesmo custo unitario de antes -- e o criterio fica quieto: registro
+        novo traz seus proprios bytes, a razao nao se move."""
+        base = {"kind-a": {"gzip_bytes": 6000, "registros": 100}}
+        dobro = {"kind-a": {"gzip_bytes": 12000, "registros": 200}}
+        custo_base = custo_por_registro_gzip(base, 100)
+        custo_dobro = custo_por_registro_gzip(dobro, 200)
+        self.assertEqual(custo_base, custo_dobro)
+        self.assertLessEqual(custo_dobro, CUSTO_MAX_POR_REGISTRO_GZIP)
+
+    def test_campo_vazando_sobe_o_custo_unitario_e_reprova(self):
+        """Um campo novo sem consumidor (que deveria estar em DESCARTAR e nao
+        esta) viaja para todos os registros da fatia: o custo por registro
+        sobe e o criterio dispara -- e o modo de falha que este teste existe
+        para pegar."""
+        antes = {"kind-a": {"gzip_bytes": 6000, "registros": 100}}
+        # +20 B/registro vazando: custo sobe de 60 (dentro do limite de 75)
+        # para 80 (acima).
+        vazando = {"kind-a": {"gzip_bytes": 6000 + 100 * 20, "registros": 100}}
+        self.assertLessEqual(custo_por_registro_gzip(antes, 100),
+                             CUSTO_MAX_POR_REGISTRO_GZIP)
+        self.assertGreater(custo_por_registro_gzip(vazando, 100),
+                           CUSTO_MAX_POR_REGISTRO_GZIP)
 
 
 if __name__ == "__main__":
